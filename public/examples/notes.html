@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Field Notes — a separate app using the WebPulse SDK</title>
+    <meta name="description" content="A tiny plain-HTML app that uses the WebPulse SDK to save notes safely on an unreliable network." />
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; background: #0b1020; color: #e2e8f0; }
+      main { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+      h1 { font-size: 1.6rem; margin: 0 0 4px; }
+      p.sub { color: #94a3b8; margin: 0 0 16px; }
+      .bar { border: 1px solid #334155; border-radius: 12px; padding: 12px 14px; font-weight: 600; margin-bottom: 16px; }
+      .good { background: #064e3b55; border-color: #10b98166; }
+      .warn { background: #78350f55; border-color: #f59e0b88; }
+      .bad { background: #7f1d1d55; border-color: #ef444488; }
+      .calm { background: #1e293b; }
+      label { display: block; font-size: 0.9rem; color: #cbd5e1; margin-bottom: 6px; }
+      textarea { width: 100%; box-sizing: border-box; min-height: 80px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; padding: 10px; font: inherit; }
+      button { margin-top: 8px; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; background: #38bdf8; color: #0b1020; cursor: pointer; }
+      button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+      .row { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; margin-top: 20px; }
+      @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+      .card { border: 1px solid #1e293b; background: #111a2e; border-radius: 12px; padding: 12px 14px; }
+      .card h2 { font-size: 1rem; margin: 0 0 8px; }
+      ul { list-style: none; padding: 0; margin: 0; }
+      li { padding: 6px 0; border-top: 1px solid #1e293b; font-size: 0.92rem; }
+      .muted { color: #94a3b8; font-size: 0.82rem; }
+      .ok { color: #6ee7b7; } .pend { color: #fcd34d; }
+      code { background: #0f172a; padding: 1px 5px; border-radius: 4px; }
+      a { color: #38bdf8; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>📝 Field Notes</h1>
+      <p class="sub">
+        A <b>separate</b> tiny app — plain HTML + JavaScript, no React, no Next.js. It only loads the SDK file
+        <code>/sdk/webpulse.js</code> (8 KB), exactly as any other website could.
+      </p>
+
+      <div id="bar" class="bar good" role="status" aria-live="polite">Checking your network…</div>
+
+      <label for="text">Write a note (it is never lost and never saved twice)</label>
+      <textarea id="text" placeholder="e.g. Customer asked to leave the parcel with the guard"></textarea>
+      <button id="save">Save note</button>
+      <label style="margin-top: 12px"><input type="checkbox" id="offline" aria-label="Simulate offline (fault injection)" /> Simulate offline (fault injection) — or really turn off your Wi-Fi</label>
+
+      <div class="row">
+        <section class="card" aria-labelledby="outbox-h">
+          <h2 id="outbox-h">Waiting on this device (<span id="outbox-n">0</span>)</h2>
+          <ul id="outbox"></ul>
+          <p class="muted">Stored in the browser; survives a reload; sent automatically when the network is back.</p>
+        </section>
+        <section class="card" aria-labelledby="server-h">
+          <h2 id="server-h">Saved on the server</h2>
+          <ul id="notes"></ul>
+          <p class="muted">"×1" = applied once per Idempotency-Key by the server, even after retries.</p>
+        </section>
+      </div>
+
+      <p class="muted" style="margin-top: 20px">
+        Integration used by this page: <code>WebPulse.createPulse()</code>, <code>pulse.start()</code>,
+        <code>pulse.on("forecast" | "outbox" | "synced", …)</code>, <code>pulse.fetch(url, {priority: "critical"})</code>,
+        <code>pulse.setFaults()</code>. View source to see all of it. ·
+        <a href="/">Back to WebPulse</a>
+      </p>
+    </main>
+
+    <script src="/sdk/webpulse.js"></script>
+    <script>
+      const session = localStorage.getItem("notes-session") || crypto.randomUUID();
+      localStorage.setItem("notes-session", session);
+
+      const pulse = WebPulse.createPulse({ storageKey: "notes-outbox" });
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+      pulse.on("forecast", (f) => {
+        const bar = $("bar");
+        if (f.level === "degraded") { bar.className = "bar bad"; bar.textContent = "🔴 Offline — notes are kept on this device"; }
+        else if (WebPulse.isAlert(f)) { bar.className = "bar warn"; bar.textContent = `⚠️ Weak network ahead in ~${Math.round(f.etaS)} s — ${WebPulse.describeEvidence(f)}`; }
+        else if (f.level === "watch" || f.level === "imminent") { bar.className = "bar calm"; bar.textContent = "〰️ Signal weakening — quietly saving data"; }
+        else if (f.level === "recovering") { bar.className = "bar good"; bar.textContent = "🔵 Back online — syncing"; }
+        else { bar.className = "bar good"; bar.textContent = "🟢 Network good"; }
+      });
+
+      pulse.on("outbox", (items) => renderOutbox(items));
+      pulse.on("synced", () => loadNotes());
+      pulse.on("rejected", ({ entry, response }) => alert(`The server refused "${entry.label}" (HTTP ${response.status}).`));
+
+      function renderOutbox(items) {
+        $("outbox-n").textContent = items.length;
+        $("outbox").innerHTML = items.length
+          ? items.map((e) => `<li class="pend">${esc(e.label)} <span class="muted">· tries ${e.attempts}</span></li>`).join("")
+          : `<li class="muted">Nothing waiting.</li>`;
+      }
+
+      async function loadNotes() {
+        try {
+          const r = await fetch("/api/rpc/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session, lane: "notes" }) });
+          const notes = await r.json();
+          $("notes").innerHTML = notes.length
+            ? notes.slice().reverse().map((n) => `<li class="ok">${esc(n.text)} <span class="muted">· ×${n.saves}</span></li>`).join("")
+            : `<li class="muted">No notes yet.</li>`;
+        } catch { /* offline: keep showing the last list */ }
+      }
+
+      $("save").addEventListener("click", async () => {
+        const text = $("text").value.trim();
+        if (!text) return $("text").focus();
+        $("text").value = "";
+        const res = await pulse.fetch("/api/rpc/note", {
+          method: "POST",
+          priority: "critical",
+          label: text.length > 40 ? text.slice(0, 40) + "…" : text,
+          body: JSON.stringify({ session, lane: "notes", text }),
+        });
+        if (res.status === "sent") loadNotes();
+      });
+
+      $("offline").addEventListener("change", (e) => pulse.setFaults({ offline: e.target.checked }));
+
+      renderOutbox(pulse.outbox);
+      loadNotes();
+      pulse.start();
+    </script>
+  </body>
+</html>

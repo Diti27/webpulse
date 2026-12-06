@@ -1,0 +1,31 @@
+{
+  "name": "webpulse",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "npm run build:sdk && next build",
+    "start": "next start",
+    "bench": "tsx scripts/bench.ts",
+    "typecheck": "tsc --noEmit",
+    "evaluate": "tsx scripts/evaluate-dataset.ts",
+    "test": "vitest run",
+    "build:sdk": "esbuild sdk-entry/browser.ts --bundle --format=iife --global-name=WebPulse --minify --target=es2020 --outfile=public/sdk/webpulse.js"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}
