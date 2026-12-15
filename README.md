@@ -4,7 +4,7 @@
 
 > Apps react **after** the network fails. WebPulse sees the drop coming, restructures the app before it happens, and recovers safely. Nothing gets lost, nothing gets charged twice, and live captions keep running in a tunnel.
 
-**Problem statement:** SNH-WD-04 *WebPulse: Predictive Network-Aware Application*
+**Track:** Web Development · **Problem statement:** SNH-WD-04 *WebPulse: Predictive Network-Aware Application*
 
 | Page | What it shows |
 |---|---|
